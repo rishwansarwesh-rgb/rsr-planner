@@ -99,21 +99,21 @@ function reis(a,b,mode){const s=st.s;if(!a||!b||a.id==b.id)return null;let d=hav
  const buf=+s[{auto:'bAuto',ov:'bOv',fiets:'bFiets'}[mode]];return{min,buf,tot:min+buf,km:d,bron}}
 function fixOpt(e,s,t,label){if(e.ext||s<0||t>1439||t<=s)return null;return{label,id:e.id,start:hm(s),eind:hm(t)}}
 function plan(datum){
- const evs=alleEv().filter(e=>e.datum==datum).sort((a,b)=>m(a.start)-m(b.start)),items=[],warns=[],H=home();let prev=H,prevEnd=null,prevTitel='Thuis';
+ const evs=alleEv().filter(e=>e.datum==datum).sort((a,b)=>m(a.start)-m(b.start)),items=[],warns=[],H=home();let prev=H,prevEnd=null,prevTitel='Thuis',prevEv=null;
  evs.forEach((e,i)=>{const L=loc(e.loc);
   if(L){const r=reis(prev,L,e.mode);
    if(r){const vt=m(e.start)-r.tot;items.push({type:'reis',t:vt,van:prev,naar:L,r,mode:e.mode});
     if(prevEnd!=null&&vt<prevEnd){const dl=m(e.eind)-m(e.start),ns=prevEnd+r.tot;warns.push({t:`Reistijd past niet: tussen “${esc(prevTitel)}” (eind ${hm(prevEnd)}) en “${esc(e.titel)}” zit ${m(e.start)-prevEnd} min, nodig ${r.tot} min (${r.min} reis + ${r.buf} buffer).`,
-     fix:[fixOpt(e,ns,ns+dl,`Verplaats “${esc(e.titel)}” naar ${hm(ns)}`)]})}}
+     fix:[fixOpt(e,ns,ns+dl,`Verplaats “${esc(e.titel)}” naar ${hm(ns)}`),prevEv&&fixOpt(prevEv,m(prevEv.start),vt,`Kort “${esc(prevEv.titel)}” in tot ${hm(vt)}`)]})}}
    prev=L}
   items.push({type:'ev',e,t:m(e.start)});
-  evs.slice(i+1).forEach(o=>{if(m(o.start)<m(e.eind)){const rr=reis(loc(e.loc),loc(o.loc),o.mode)?.tot||0;
+  evs.slice(i+1).forEach(o=>{if(m(o.start)<m(e.eind)){const rr=reis(loc(e.loc)||H,loc(o.loc)||H,o.mode)?.tot||0;
    const ns=m(e.eind)+rr,od=m(o.eind)-m(o.start),ed=m(e.eind)-m(e.start),fl=!o.vast?o:!e.vast?e:null;
    if(e.vast&&o.vast)warns.push({t:`Botsing tussen vaste afspraken “${esc(e.titel)}” en “${esc(o.titel)}”. Niets verschoven; kies een oplossing.`,
     fix:[fixOpt(o,ns,ns+od,`Verplaats “${esc(o.titel)}” naar ${hm(ns)}`),fixOpt(e,m(e.start),m(o.start)-rr,`Kort “${esc(e.titel)}” in tot ${hm(m(o.start)-rr)}`),fixOpt(e,m(o.eind)+rr,m(o.eind)+rr+ed,`Verplaats “${esc(e.titel)}” naar ${hm(m(o.eind)+rr)}`)]});
-   else{const vb=fl&&vrijBlok(datum,m(fl.eind)-m(fl.start),[],fl.id);warns.push({t:`Overlap: “${esc(e.titel)}” en “${esc(o.titel)}”.`,
+   else{const an=fl==o?e:o,vb=fl&&(vrijBlok(datum,m(fl.eind)-m(fl.start),[],fl.id,m(an.eind))||vrijBlok(datum,m(fl.eind)-m(fl.start),[],fl.id));warns.push({t:`Overlap: “${esc(e.titel)}” en “${esc(o.titel)}”.`,
     fix:fl&&vb?[fixOpt(fl,m(vb),m(vb)+m(fl.eind)-m(fl.start),`Schuif flexibele “${esc(fl.titel)}” naar ${vb}`)]:[]})}}});
-  prevEnd=Math.max(prevEnd??0,m(e.eind));prevTitel=e.titel});
+  prevEnd=Math.max(prevEnd??0,m(e.eind));prevTitel=e.titel;prevEv=e});
  if(prev&&H&&prev.id!=H.id){const last=[...evs].reverse().find(e=>loc(e.loc));const r=reis(prev,H,last.mode);if(r)items.push({type:'reis',t:m(last.eind),van:prev,naar:H,r,mode:last.mode,terug:true})}
  items.sort((a,b)=>a.t-b.t||(a.type=='reis'?-1:1));return{items,warns,evs}}
 
