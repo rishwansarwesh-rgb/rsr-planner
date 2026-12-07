@@ -204,7 +204,12 @@ const dlabel=d=>new Date(d+'T12:00').toLocaleDateString('nl-NL',{weekday:'long',
 function login(){return `<h1>Inloggen</h1><p class="sub">Alleen jij hebt toegang tot deze planner</p>
  <form id="fa"><label>E-mail<input type="email" name="email" required autocomplete="username"></label>
  <label>Wachtwoord<input type="password" name="pw" required minlength="8" autocomplete="current-password"></label>
- <div class="row"><button class="b p">Inloggen</button><button type="button" class="b" data-a="signup">Account aanmaken</button></div><div id="aerr" class="meta"></div></form>`}
+ <div class="row"><button class="b p">Inloggen</button><button type="button" class="b" data-a="signup">Account aanmaken</button></div>
+ <div class="row"><button type="button" class="b" data-a="reset">Wachtwoord vergeten</button></div><div id="aerr" class="meta"></div></form>`}
+let herstel=false;
+function pwBlok(titel){return `<h2>${titel}</h2><form id="fpw"><label>Nieuw wachtwoord<input type="password" name="pw" required minlength="8" autocomplete="new-password"></label>
+ <label>Herhaal nieuw wachtwoord<input type="password" name="pw2" required minlength="8" autocomplete="new-password"></label>
+ <div class="row"><button class="b p">Wachtwoord opslaan</button></div><div id="pwerr" class="meta"></div></form>`}
 function form(e){e=e||{titel:'',cat:'studie',datum:day,start:'09:00',eind:'10:00',loc:'',mode:'auto',vast:true};
  return `<form id="f"><label>Titel<input name="titel" required value="${esc(e.titel)}"></label>
  <div class="g2"><label>Categorie<select name="cat">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k==e.cat?'selected':''}>${v}</option>`).join('')}</select></label>
@@ -222,11 +227,11 @@ function vandaag(){const{items,warns}=plan(day);
  ${edit!==null?form(st.ev.find(e=>e.id==edit)):''}
  ${warns.map(w=>`<div class="warn">${w}</div>`).join('')}
  ${items.length?`<ul class="tl">${items.map(it=>it.type=='reis'?`<li class="tr"><span class="t">${hm(it.t)}</span><div><div class="ti">${it.terug?'Terugreis':'Reis'} naar ${esc(it.naar.naam)} · ${MODES[it.mode]}</div><div class="meta">${it.terug?'':`<span class="dep">Vertrek om ${hm(it.t)}</span> · `}${it.r.min} min reis + ${it.r.buf} min buffer · ${km(it.r.km)} (${it.r.bron})${it.terug?'':` · melding om ${hm(it.t-st.s.meld)}`}</div><div class="row"><a class="b" href="${appleUrl(it.van,it.naar,it.mode)}" target="_blank" rel="noopener">Route in Apple Kaarten</a></div></div></li>`
- :`<li class="${it.e.ext?'':'ev'}" ${it.e.ext?'':`data-e="${it.e.id}"`}><span class="t">${it.e.start}</span><div><div class="ti">${esc(it.e.titel)}</div><div class="meta"><span class="lab c-${it.e.cat}">${CATS[it.e.cat]}</span>${it.e.start}–${it.e.eind}${it.e.loc?' · '+esc(loc(it.e.loc)?.naam):it.e.locNaam?' · '+esc(it.e.locNaam)+' (onbekende locatie)':''} · ${it.e.ext?'Apple Agenda: '+esc(it.e.agenda):it.e.vast?'vast':'flexibel'}</div></div></li>`).join('')}</ul>`:'<p class="empty">Nog niets gepland op deze dag.</p>'}`}
+ :`<li class="${it.e.ext?'':'ev'}" ${it.e.ext?'':`data-e="${it.e.id}"`}><span class="t">${it.e.start}</span><div><div class="ti">${esc(it.e.titel)}</div><div class="meta"><span class="lab c-${it.e.cat}">${CATS[it.e.cat]}</span>${it.e.start}–${it.e.eind}${it.e.loc?' · '+esc(loc(it.e.loc)?.naam):it.e.locNaam?' · '+esc(it.e.locNaam)+' (onbekende locatie)':''} · ${it.e.ext?(String(it.e.id).startsWith('r:')?'R&amp;R-rooster':'Apple Agenda: '+esc(it.e.agenda)):it.e.vast?'vast':'flexibel'}</div></div></li>`).join('')}</ul>`:'<p class="empty">Nog niets gepland op deze dag.</p>'}`}
 function week(){const base=new Date(day+'T12:00');base.setDate(base.getDate()-((base.getDay()+6)%7));
  const rows=[...Array(7)].map((_,i)=>{const d=new Date(base);d.setDate(d.getDate()+i);const k=iso(d),p=plan(k);
   const busy=p.evs.reduce((s,e)=>s+m(e.eind)-m(e.start),0)+p.items.filter(x=>x.type=='reis').reduce((s,x)=>s+x.r.tot,0);return{k,p,busy}});
- return `<h1>Week</h1><p class=(String(it.e.id).startsWith('r:')?'R&amp;R-rooster':"sub">Drukte inclusief reistijd,) gemeten tegen 10 uur</p>
+ return `<h1>Week</h1><p class="sub">Drukte inclusief reistijd, gemeten tegen 10 uur</p>
  <div class="row"><button class="b" data-a="pweek">Vorige week</button><button class="b" data-a="nweek">Volgende week</button></div>
  <table><thead><tr><th>Dag</th><th class="num">Afspraken</th><th class="num">Bezet</th><th style="width:30%">Drukte</th></tr></thead><tbody>${rows.map(r=>`<tr class="ev" data-d="${r.k}"><td>${dlabel(r.k)}${r.p.warns.length?' · <span class="dep">'+r.p.warns.length+' melding</span>':''}</td><td class="num">${r.p.evs.length}</td><td class="num">${hm(r.busy).replace(':','u')}</td><td><div class="bar"><i style="width:${Math.min(100,r.busy/6)}%"></i></div></td></tr>`).join('')}</tbody></table>`}
 function locaties(){const H=home();
@@ -236,27 +241,31 @@ function locaties(){const H=home();
  <div class="hits">${hits.map((h,i)=>`<button type="button" data-h="${i}">${esc(h.naam)}</button>`).join('')}</div></form>
  <table><thead><tr><th>Locatie</th><th class="num">Vanaf Thuis</th><th class="num">Auto</th><th class="num">OV</th><th class="num">Fiets</th><th></th></tr></thead><tbody>
  ${st.locs.map(l=>{const c=Object.keys(MODES).map(md=>{const r=reis(H,l,md);return r?`<td class="num"><input aria-label="Reistijd ${md} in minuten" data-c="${ck(H.id,l.id,md)}" data-ab="${H.id},${l.id},${md}" value="${r.min}" style="width:64px;text-align:right"> min</td>`:'<td class="num">–</td>'}).join('');
-  return `<tr><td>${esc(l.naam)}<div class="meta">${esc(l.adres)}</div></td><td class="num">${l.thuis?'–':km(hav(H,l)*st.s.omrij)}</td>${c}<td>${l.thuis?'':`<button class="b" data-dl="${l.id}">Verwijderen</button>`}</td></tr>`}).join('')}</tbody></table>
+  return `<tr><td>${esc(l.naam)}<div class="meta">${esc(l.adres)}</div></td><td class="num">${l.thuis?'–':km(reis(H,l,'auto')?.km??hav(H,l)*st.s.omrij)}</td>${c}<td>${l.thuis?'':`<button class="b" data-dl="${l.id}">Verwijderen</button>`}</td></tr>`}).join('')}</tbody></table>
  <p class="note">Adressen via OpenStreetMap; elk adres wordt één keer opgezocht. Pas een reistijd aan om de schatting te vervangen; leegmaken zet de schatting terug.</p>`}
 function instellingen(){const f=(k,l)=>`<label>${l}<input type="number" step="any" data-s="${k}" value="${st.s[k]}"></label>`;
  return `<h1>Instellingen</h1><p class="sub">Snelheden, buffers en meldingen</p>
- <h2>Schattingreis(H,l,'auto')?.km??</h2><div class="g2">${f('omrij','Omrijfactor')}${f('auto','Auto, km/u')}${f('ov','OV, km/u')}${f('ovWacht','OV wachten/overstap, min')}${f('fiets','Fiets, km/u')}</div>
+ <h2>Schatting</h2><div class="g2">${f('omrij','Omrijfactor')}${f('auto','Auto, km/u')}${f('ov','OV, km/u')}${f('ovWacht','OV wachten/overstap, min')}${f('fiets','Fiets, km/u')}</div>
  <h2>Echte route (auto en fiets)</h2><label>Sleutel OpenRouteService<input type="password" data-ors value="${esc(orsKey())}" autocomplete="off" placeholder="plak hier je gratis sleutel"></label>
  <p class="meta">${orsKey()?(rStatus?esc(rStatus):Object.keys(rCache).length+' routes berekend en bewaard.'):'Geen sleutel: reistijd is een schatting in rechte lijn × omrijfactor.'}</p>
  <div class="row"><button class="b" data-a="rleeg">Routes opnieuw berekenen</button></div>
  <p class="note">Gratis, zonder creditcard. De sleutel blijft alleen op dit apparaat. OV blijft een schatting; pas hem aan bij Locaties. Een eigen correctie gaat altijd voor.</p>
  <h2>Buffers</h2><div class="g2">${f('bAuto','Auto, min')}${f('bOv','OV, min')}${f('bFiets','Fiets, min')}</div>
  <h2>Meldingen</h2><div class="g2">${f('meld','Vertrekmelding, min vooraf')}</div>
- <h2>Apple Agenda</h2><p class="meta">${st.extTijd?'Laatst bijgewerkt '+new Date(st.extTijd).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})+' · '+(st.ext||[]).length+' afspraken uit: '+esc((st.agendas||[]).filter(a=>a!='RSR Planner').join(', ')):'Nog niet gesynchroniseerd.'}${agStatus?'<br>'+esc(agStatus):''}</p>
+ <h2>Apple Agenda</h2><p class="meta">${st.extTijd?'Laatst bijgewerkt '+new Date(st.extTijd).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})+' · '+(st.ext||[]).filter(e=>!String(e.id).startsWith('r:')).length+' afspraken uit: '+esc((st.agendas||[]).filter(a=>a!='RSR Planner').join(', ')):'Nog niet gesynchroniseerd.'}${agStatus?'<br>'+esc(agStatus):''}</p>
  <div class="row"><button class="b" data-a="agsync">Nu synchroniseren</button><button class="b" data-a="agall">Planner → Apple Agenda</button></div>
- <p class="note">Afspraken uit Apple Agenda (zoals je Jumbo-rooster uit R&amp;R en je Avans-rooster) verschijnen als vaste afspraken, met reisblok als de locatie bij Locaties staat. Wat je in de planner maakt, komt in de agenda “RSR Plfilter(e=>!String(e.id).startsWith('r:')).anner”. Bijwerken gebeurt bij openen, bij Vernieuwen en elke 5 minuten.</p>
- <h2>Jumbo-rooster (R&amp;R)</h2><p class="meta">${roStatus?esc(roStatus):roTijd?'Laatst bijgewerkt '+new Date(roTijd).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})+' · '+(st.ext||[]).filter(e=>String(e.id).startsWith('r:')).length+' diensten':'Nog niet opa">${verbruik().n} verzoeken · ${verbruik().tok.toLocaleString('nl-NL')} tokens. Gratis plan van Cloudflare Workers AI: dagelijks gratis verbruik, geen kosten. Is het op, dan stopt de AI tot morgen en werkt handmatige invoer gewoon door.</p>
+ <p class="note">Afspraken uit Apple Agenda verschijnen als vaste afspraken, met reisblok als de locatie bij Locaties staat. Wat je in de planner maakt, komt in de agenda “RSR Planner”. Bijwerken gebeurt bij openen, bij Vernieuwen en elke 5 minuten.</p>
+ <h2>Jumbo-rooster (R&amp;R)</h2><p class="meta">${roStatus?esc(roStatus):roTijd?'Laatst bijgewerkt '+new Date(roTijd).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})+' · '+(st.ext||[]).filter(e=>String(e.id).startsWith('r:')).length+' diensten':'Nog niet opgehaald.'}</p>
+ <h2>AI-verbruik vandaag</h2><p class="meta">${verbruik().n} verzoeken · ${verbruik().tok.toLocaleString('nl-NL')} tokens. Gratis plan van Cloudflare Workers AI: dagelijks gratis verbruik, geen kosten. Is het op, dan stopt de AI tot morgen en werkt handmatige invoer gewoon door.</p>
+ ${pwBlok('Wachtwoord wijzigen')}
  <h2>Gegevens</h2><div class="row"><button class="b" data-a="export">Exporteer JSON</button><button class="b" data-a="logout">Uitloggen</button></div>
  <p class="note">Ingelogd als ${esc(user?.email)}</p>`}
 function nav(){$('nav').innerHTML=user?VIEWS.map(([k,v])=>`<button class="${k==view?'on':''}" data-v="${k}">${v}</button>`).join(''):''}
-function render(){nav();$('app').innerHTML=user?{vandaag,week,locaties,instellingen}[view]():login();bind()}
+function render(){nav();$('app').innerHTML=user?(herstel?'<h1>Nieuw wachtwoord</h1><p class="sub">Kies een nieuw wachtwoord voor je planner</p>'+pwBlok('Nieuw wachtwoord'):{vandaag,week,locaties,instellingen}[view]()):login();bind()}
 
 function bind(){
+ const fp=$('fpw');if(fp)fp.onsubmit=async ev=>{ev.preventDefault();if(fp.pw.value!==fp.pw2.value){$('pwerr').textContent='De wachtwoorden zijn niet gelijk.';return}
+  const{error}=await sb.auth.updateUser({password:fp.pw.value});$('pwerr').textContent=error?'Niet gelukt: '+error.message:'Wachtwoord gewijzigd. Gebruik het voortaan bij het inloggen.';if(!error){fp.reset();if(herstel){herstel=false;setTimeout(render,1500)}}};
  const fa=$('fa');if(fa)fa.onsubmit=async ev=>{ev.preventDefault();const{error}=await sb.auth.signInWithPassword({email:fa.email.value,password:fa.pw.value});if(error)$('aerr').textContent='Inloggen mislukt: '+error.message};
  const f=$('f');if(f){const upd=()=>{const L=loc(f.loc.value);let P=home();
    const before=st.ev.filter(e=>e.datum==f.datum.value&&e.id!=edit&&m(e.start)<m(f.start.value)&&loc(e.loc)).sort((a,b)=>m(a.start)-m(b.start)).pop();if(before)P=loc(before.loc);
@@ -279,6 +288,8 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-v]
   const d=await run(sb.from('locaties').insert({naam,adres:h.naam,lat:h.lat,lon:h.lon}).select().single());st.locs.push({id:d.id,naam,adres:h.naam,lat:h.lat,lon:h.lon,thuis:false});hits=[];cache()}
  else if(t.dataset.dl){await run(sb.from('locaties').delete().eq('id',t.dataset.dl));st.locs=st.locs.filter(l=>l.id!=t.dataset.dl);st.ev.forEach(e=>{if(e.loc==t.dataset.dl)e.loc=''});cache()}
  else{const a=t.dataset.a,d=new Date(day+'T12:00');
+  if(a=='reset'){const fa=$('fa');if(!fa.email.value){$('aerr').textContent='Vul eerst je e-mailadres in.';return}
+   const{error}=await sb.auth.resetPasswordForEmail(fa.email.value,{redirectTo:location.origin+location.pathname});$('aerr').textContent=error?'Mislukt: '+error.message:'Je krijgt een mail met een link. Open die op dit apparaat en kies een nieuw wachtwoord.';return}
   if(a=='signup'){const fa=$('fa');const{error}=await sb.auth.signUp({email:fa.email.value,password:fa.pw.value,options:{emailRedirectTo:location.origin+location.pathname}});$('aerr').textContent=error?'Mislukt: '+error.message:'Bevestig je e-mailadres via de link in je mail en log daarna in.';return}
   if(a=='prev'||a=='next'){d.setDate(d.getDate()+(a=='prev'?-1:1));day=iso(d)}
   if(a=='pweek'||a=='nweek'){d.setDate(d.getDate()+(a=='pweek'?-7:7));day=iso(d)}
@@ -305,7 +316,7 @@ document.addEventListener('change',async ev=>{const t=ev.target;
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(VIEWS.some(v=>v[0]==h)){view=h;render()}});
 addEventListener('online',()=>user&&load().then(render));
 
-sb.auth.onAuthStateChange((_e,s)=>{const was=user?.id;user=s?.user||null;
+sb.auth.onAuthStateChange((_e,s)=>{if(_e=='PASSWORD_RECOVERY'){herstel=true;setTimeout(render,0)}const was=user?.id;user=s?.user||null;
  if(user&&user.id!=was){fromCache();render();setTimeout(()=>load().then(()=>agSync(true)).then(render),0)}else if(!user){st={s:{...DEFS},locs:[],corr:{},ev:[],ext:[],extTijd:null,agendas:[]};render()}});
 async function refresh(){if(!user)return;$('rf').disabled=true;try{await load();await agSync(true);render()}finally{$('rf').disabled=false}}
 $('rf').onclick=refresh;
