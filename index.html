@@ -119,7 +119,7 @@ const orsKey=()=>{try{return localStorage.getItem('rsr-ors')||''}catch(e){return
 const rk=(a,b,mode)=>[a,b].map(p=>(+p.lat).toFixed(4)+','+(+p.lon).toFixed(4)).sort().join('|')+'|'+mode;
 function route(a,b,mode){if(a.lat==null||b.lat==null)return null;const k=rk(a,b,mode);if(rCache[k])return rCache[k];
  if(orsKey()&&online&&!rBezig.has(k)){rBezig.add(k);haalRoute(a,b,mode,k)}return null}
-async function haalRoute(a,b,mode,k){try{const r=await fetch(`https://api.openrouteservice.org/v2/directions/${ORS[mode]}?api_key=${encodeURIComponent(orsKey())}&start=${a.lon},${a.lat}&end=${b.lon},${b.lat}`);
+async function haalRoute(a,b,mode,k){try{const r=await fetch(`https://api.heigit.org/openrouteservice/v2/directions/${ORS[mode]}?api_key=${encodeURIComponent(orsKey())}&start=${a.lon},${a.lat}&end=${b.lon},${b.lat}`);
   if(!r.ok){rStatus=r.status==401||r.status==403?'Sleutel van OpenRouteService wordt geweigerd.':r.status==429?'Daglimiet van OpenRouteService bereikt; tot morgen schatting.':'Route niet berekend (http '+r.status+').';return}
   const sm=(await r.json()).features[0].properties.summary;rCache[k]={min:Math.ceil(sm.duration/60),km:sm.distance/1000};rStatus='';
   try{localStorage.setItem('rsr-route',JSON.stringify(rCache))}catch(e){}clearTimeout(rTimer);rTimer=setTimeout(render,300)}
