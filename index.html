@@ -97,17 +97,22 @@ function reis(a,b,mode){const s=st.s;if(!a||!b||a.id==b.id)return null;let d=hav
  const ro=mode=='ov'?null:route(a,b,mode);
  if(st.corr[key]!=null){min=+st.corr[key];bron='gecorrigeerd'}else if(ro){min=ro.min;d=ro.km;bron='route'}else min=Math.ceil(d/s[mode]*60+(mode=='ov'?s.ovWacht:0));
  const buf=+s[{auto:'bAuto',ov:'bOv',fiets:'bFiets'}[mode]];return{min,buf,tot:min+buf,km:d,bron}}
+function fixOpt(e,s,t,label){if(e.ext||s<0||t>1439||t<=s)return null;return{label,id:e.id,start:hm(s),eind:hm(t)}}
 function plan(datum){
  const evs=alleEv().filter(e=>e.datum==datum).sort((a,b)=>m(a.start)-m(b.start)),items=[],warns=[],H=home();let prev=H,prevEnd=null,prevTitel='Thuis';
  evs.forEach((e,i)=>{const L=loc(e.loc);
   if(L){const r=reis(prev,L,e.mode);
    if(r){const vt=m(e.start)-r.tot;items.push({type:'reis',t:vt,van:prev,naar:L,r,mode:e.mode});
-    if(prevEnd!=null&&vt<prevEnd)warns.push(`Reistijd past niet: tussen “${esc(prevTitel)}” (eind ${hm(prevEnd)}) en “${esc(e.titel)}” zit ${m(e.start)-prevEnd} min, nodig ${r.tot} min (${r.min} reis + ${r.buf} buffer).`)}
+    if(prevEnd!=null&&vt<prevEnd){const dl=m(e.eind)-m(e.start),ns=prevEnd+r.tot;warns.push({t:`Reistijd past niet: tussen “${esc(prevTitel)}” (eind ${hm(prevEnd)}) en “${esc(e.titel)}” zit ${m(e.start)-prevEnd} min, nodig ${r.tot} min (${r.min} reis + ${r.buf} buffer).`,
+     fix:[fixOpt(e,ns,ns+dl,`Verplaats “${esc(e.titel)}” naar ${hm(ns)}`)]})}}
    prev=L}
   items.push({type:'ev',e,t:m(e.start)});
   evs.slice(i+1).forEach(o=>{if(m(o.start)<m(e.eind)){const rr=reis(loc(e.loc),loc(o.loc),o.mode)?.tot||0;
-   if(e.vast&&o.vast)warns.push(`Botsing tussen vaste afspraken “${esc(e.titel)}” en “${esc(o.titel)}”. Niets verschoven. Oplossing 1: verplaats “${esc(o.titel)}” naar ${hm(m(e.eind)+rr)}. Oplossing 2: kort “${esc(e.titel)}” in tot ${hm(m(o.start)-rr)}.`);
-   else warns.push(`Overlap: “${esc(e.titel)}” en “${esc(o.titel)}”. Flexibele taken schuiven in fase 2 automatisch naar het volgende vrije blok.`)}});
+   const ns=m(e.eind)+rr,od=m(o.eind)-m(o.start),ed=m(e.eind)-m(e.start),fl=!o.vast?o:!e.vast?e:null;
+   if(e.vast&&o.vast)warns.push({t:`Botsing tussen vaste afspraken “${esc(e.titel)}” en “${esc(o.titel)}”. Niets verschoven; kies een oplossing.`,
+    fix:[fixOpt(o,ns,ns+od,`Verplaats “${esc(o.titel)}” naar ${hm(ns)}`),fixOpt(e,m(e.start),m(o.start)-rr,`Kort “${esc(e.titel)}” in tot ${hm(m(o.start)-rr)}`),fixOpt(e,m(o.eind)+rr,m(o.eind)+rr+ed,`Verplaats “${esc(e.titel)}” naar ${hm(m(o.eind)+rr)}`)]});
+   else{const vb=fl&&vrijBlok(datum,m(fl.eind)-m(fl.start),[],fl.id);warns.push({t:`Overlap: “${esc(e.titel)}” en “${esc(o.titel)}”.`,
+    fix:fl&&vb?[fixOpt(fl,m(vb),m(vb)+m(fl.eind)-m(fl.start),`Schuif flexibele “${esc(fl.titel)}” naar ${vb}`)]:[]})}}});
   prevEnd=Math.max(prevEnd??0,m(e.eind));prevTitel=e.titel});
  if(prev&&H&&prev.id!=H.id){const last=[...evs].reverse().find(e=>loc(e.loc));const r=reis(prev,H,last.mode);if(r)items.push({type:'reis',t:m(last.eind),van:prev,naar:H,r,mode:last.mode,terug:true})}
  items.sort((a,b)=>a.t-b.t||(a.type=='reis'?-1:1));return{items,warns,evs}}
@@ -172,8 +177,20 @@ const verbruik=()=>{try{const v=JSON.parse(localStorage.getItem('rsr-ai'))||{};r
 function telVerbruik(u){const v=verbruik();v.n++;v.tok+=(u?.total_tokens||((u?.prompt_tokens||0)+(u?.completion_tokens||0)));try{localStorage.setItem('rsr-ai',JSON.stringify(v))}catch(e){}}
 function locInTekst(...t){const s=' '+t.filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9à-ÿ]+/g,' ')+' ';return [...st.locs].sort((a,b)=>b.naam.length-a.naam.length).find(l=>{const n=l.naam.toLowerCase().replace(/[^a-z0-9à-ÿ]+/g,' ').trim();return n.length>2&&!l.thuis&&s.includes(' '+n+' ')})||null}
 function zoekLoc(n){if(!n)return null;n=n.toLowerCase().trim();return st.locs.find(l=>l.naam.toLowerCase()==n)||st.locs.find(l=>l.naam.toLowerCase().includes(n)||n.includes(l.naam.toLowerCase())||l.adres.toLowerCase().includes(n))||null}
-function vrijBlok(datum,duur){const occ=alleEv().filter(e=>e.datum==datum).map(e=>{const L=loc(e.loc),r=L?reis(home(),L,e.mode):null;return[m(e.start)-(r?.tot||0),m(e.eind)+(r?.tot||0)]});
- for(let t=8*60;t+duur<=22*60;t+=15)if(!occ.some(([a,b])=>t<b&&t+duur>a))return hm(t);return null}
+function vrijBlok(datum,duur,extra=[],zonder=null,van=8*60){const occ=alleEv().filter(e=>e.datum==datum&&e.id!=zonder).map(e=>{const L=loc(e.loc),r=L?reis(home(),L,e.mode):null;return[m(e.start)-(r?.tot||0),m(e.eind)+(r?.tot||0)]});
+ for(let t=Math.ceil(van/15)*15;t+duur<=22*60;t+=15)if(!occ.concat(extra).some(([a,b])=>t<b&&t+duur>a))return hm(t);return null}
+function opknip(it){const r={...it,cat:CATS[it.categorie]?it.categorie:'studie',mode:'auto',loc:'',vast:false};
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(it.datum||''))return[{...r,ok:false,opm:'Deadline zonder geldige datum.'}];
+ let rest=Math.max(30,it.duur_min||240);const blok=90,dagen=[],nu=new Date(),vandaagIso=iso(nu);
+ for(const d=new Date(vandaagIso+'T12:00');iso(d)<it.datum;d.setDate(d.getDate()+1))dagen.push(iso(d));
+ if(!dagen.length)return[{...r,ok:false,opm:'De deadline is vandaag of voorbij; plan dit handmatig.'}];
+ const uit=[],bezet={};let ronde=0;
+ while(rest>0&&ronde<4){for(const dg of dagen){if(rest<=0)break;const duur=Math.min(blok,rest),van=dg==vandaagIso?nu.getHours()*60+nu.getMinutes()+15:8*60;
+   const s0=vrijBlok(dg,duur,bezet[dg]||[],null,van);if(!s0)continue;(bezet[dg]=bezet[dg]||[]).push([m(s0)-15,m(s0)+duur+15]);
+   uit.push({...r,datum:dg,start:s0,eind:hm(m(s0)+duur),ok:true,opm:''});rest-=duur}ronde++}
+ uit.sort((a,b)=>(a.datum+a.start).localeCompare(b.datum+b.start)).forEach((x,i)=>{x.titel=`${it.titel} (${i+1}/${uit.length})`;x.toelichting=`Werkblok voor deadline ${dlabel(it.datum)}.`});
+ if(rest>0)uit.push({...r,ok:false,opm:`Nog ${rest} min werk past niet vóór de deadline. Maak ruimte of plan zelf in.`});
+ return uit.length?uit:[{...r,ok:false,opm:'Geen vrije tijd gevonden vóór de deadline.'}]}
 function naarVoorstel(it){const r={...it,ok:true,opm:''};r.cat=CATS[it.categorie]?it.categorie:'prive';r.mode=MODES[it.vervoer]?it.vervoer:'auto';
  const L=zoekLoc(it.locatie)||locInTekst(it.titel,it.locatie?'':ai.tekst);r.loc=L?.id||'';if(it.locatie&&!L)r.opm=`Locatie “${esc(it.locatie)}” niet gevonden; voeg hem toe bij Locaties. Nu zonder locatie.`;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(it.datum||'')){r.ok=false;r.opm='Geen geldige datum.';return r}
@@ -186,7 +203,7 @@ async function aiVoorstel(tekst){ai={tekst,bezig:true,fout:'',v:null};render();
  try{const{data:{session}}=await sb.auth.getSession();
   const r=await fetch(AI_URL+'/parse',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SB_KEY},body:JSON.stringify({tekst,vandaag:iso(new Date())})});
   const d=await r.json();if(!r.ok){ai.fout=d.fout=='ai-limiet'?'Het gratis AI-verbruik van vandaag is op. Morgen werkt het weer; plan nu handmatig.':'AI niet beschikbaar ('+esc(d.fout||r.status)+'). Plan handmatig.';return}
-  telVerbruik(d.verbruik);ai.v={items:(d.voorstel?.items||[]).map(naarVoorstel),vragen:d.voorstel?.vragen||[]}}
+  telVerbruik(d.verbruik);ai.v={items:(d.voorstel?.items||[]).flatMap(it=>it.type=='deadline'?opknip(it):[naarVoorstel(it)]),vragen:d.voorstel?.vragen||[]}}
  catch(e){ai.fout='AI niet bereikbaar. Controleer je verbinding of plan handmatig.'}finally{ai.bezig=false;render()}}
 function aiBlok(){const v=ai.v;
  return `<form id="fai"><label>Typ in gewone taal<textarea name="t" rows="2" placeholder="morgen 9–17 Jumbo, donderdag deadline verslag, vrijdagavond sporten in Breda">${esc(ai.tekst)}</textarea></label>
@@ -225,7 +242,7 @@ function vandaag(){const{items,warns}=plan(day);
  <div class="row"><button class="b" data-a="prev">Vorige dag</button><button class="b" data-a="today">Vandaag</button><button class="b" data-a="next">Volgende dag</button><button class="b p" data-a="new">Nieuwe afspraak</button></div>
  ${aiBlok()}
  ${edit!==null?form(st.ev.find(e=>e.id==edit)):''}
- ${warns.map(w=>`<div class="warn">${w}</div>`).join('')}
+ ${warns.map(w=>`<div class="warn">${w.t}${(w.fix||[]).filter(Boolean).length?`<div class="row">${w.fix.filter(Boolean).map(f=>`<button class="b" data-fix="${f.id}|${f.start}|${f.eind}">${f.label}</button>`).join('')}</div>`:(w.fix?'<div class="meta">Dit komt uit een extern rooster (R&amp;R of Apple Agenda); pas het daar aan.</div>':'')}</div>`).join('')}
  ${items.length?`<ul class="tl">${items.map(it=>it.type=='reis'?`<li class="tr"><span class="t">${hm(it.t)}</span><div><div class="ti">${it.terug?'Terugreis':'Reis'} naar ${esc(it.naar.naam)} · ${MODES[it.mode]}</div><div class="meta">${it.terug?'':`<span class="dep">Vertrek om ${hm(it.t)}</span> · `}${it.r.min} min reis + ${it.r.buf} min buffer · ${km(it.r.km)} (${it.r.bron})${it.terug?'':` · melding om ${hm(it.t-st.s.meld)}`}</div><div class="row"><a class="b" href="${appleUrl(it.van,it.naar,it.mode)}" target="_blank" rel="noopener">Route in Apple Kaarten</a></div></div></li>`
  :`<li class="${it.e.ext?'':'ev'}" ${it.e.ext?'':`data-e="${it.e.id}"`}><span class="t">${it.e.start}</span><div><div class="ti">${esc(it.e.titel)}</div><div class="meta"><span class="lab c-${it.e.cat}">${CATS[it.e.cat]}</span>${it.e.start}–${it.e.eind}${it.e.loc?' · '+esc(loc(it.e.loc)?.naam):it.e.locNaam?' · '+esc(it.e.locNaam)+' (onbekende locatie)':''} · ${it.e.ext?(String(it.e.id).startsWith('r:')?'R&amp;R-rooster':'Apple Agenda: '+esc(it.e.agenda)):it.e.vast?'vast':'flexibel'}</div></div></li>`).join('')}</ul>`:'<p class="empty">Nog niets gepland op deze dag.</p>'}`}
 function week(){const base=new Date(day+'T12:00');base.setDate(base.getDate()-((base.getDay()+6)%7));
@@ -233,7 +250,14 @@ function week(){const base=new Date(day+'T12:00');base.setDate(base.getDate()-((
   const busy=p.evs.reduce((s,e)=>s+m(e.eind)-m(e.start),0)+p.items.filter(x=>x.type=='reis').reduce((s,x)=>s+x.r.tot,0);return{k,p,busy}});
  return `<h1>Week</h1><p class="sub">Drukte inclusief reistijd, gemeten tegen 10 uur</p>
  <div class="row"><button class="b" data-a="pweek">Vorige week</button><button class="b" data-a="nweek">Volgende week</button></div>
- <table><thead><tr><th>Dag</th><th class="num">Afspraken</th><th class="num">Bezet</th><th style="width:30%">Drukte</th></tr></thead><tbody>${rows.map(r=>`<tr class="ev" data-d="${r.k}"><td>${dlabel(r.k)}${r.p.warns.length?' · <span class="dep">'+r.p.warns.length+' melding</span>':''}</td><td class="num">${r.p.evs.length}</td><td class="num">${hm(r.busy).replace(':','u')}</td><td><div class="bar"><i style="width:${Math.min(100,r.busy/6)}%"></i></div></td></tr>`).join('')}</tbody></table>`}
+ <table><thead><tr><th>Dag</th><th class="num">Afspraken</th><th class="num">Bezet</th><th style="width:30%">Drukte</th></tr></thead><tbody>${rows.map(r=>`<tr class="ev" data-d="${r.k}"><td>${dlabel(r.k)}${r.p.warns.length?' · <span class="dep">'+r.p.warns.length+' melding</span>':''}</td><td class="num">${r.p.evs.length}</td><td class="num">${hm(r.busy).replace(':','u')}</td><td><div class="bar"><i style="width:${Math.min(100,r.busy/6)}%"></i></div></td></tr>`).join('')}</tbody></table>
+ ${weekTotaal(rows)}`}
+function weekTotaal(rows){const t={studie:0,werk:0,prive:0,sport:0},reis=rows.reduce((s,r)=>s+r.p.items.filter(x=>x.type=='reis').reduce((a,x)=>a+x.r.min,0),0);
+ rows.forEach(r=>r.p.evs.forEach(e=>{t[e.cat]=(t[e.cat]||0)+m(e.eind)-m(e.start)}));const u=x=>(x/60).toFixed(1).replace('.',',')+' u',tot=Object.values(t).reduce((a,b)=>a+b,0)+reis;
+ return `<h2>Uren deze week</h2><table><thead><tr><th>Soort</th><th class="num">Uren</th><th style="width:40%">Aandeel</th></tr></thead><tbody>
+ ${Object.entries(CATS).map(([k,v])=>`<tr><td><span class="lab c-${k}">${v}</span></td><td class="num">${u(t[k]||0)}</td><td><div class="bar"><i style="width:${tot?Math.round((t[k]||0)/tot*100):0}%"></i></div></td></tr>`).join('')}
+ <tr><td>Onderweg (reizen)</td><td class="num">${u(reis)}</td><td><div class="bar"><i style="width:${tot?Math.round(reis/tot*100):0}%"></i></div></td></tr>
+ <tr><td><strong>Totaal</strong></td><td class="num"><strong>${u(tot)}</strong></td><td></td></tr></tbody></table>`}
 function locaties(){const H=home();
  return `<h1>Locaties</h1><p class="sub">Favorieten met eigen naam en gecorrigeerde reistijden</p>
  <form id="fz"><div class="g2"><label>Naam<input name="naam" id="lnaam" required placeholder="bijv. Stagebedrijf"></label><label>Adres zoeken<input name="q" id="lq" required placeholder="straat, plaats"></label></div>
@@ -280,7 +304,8 @@ function bind(){
  const fz=$('fz');if(fz)fz.onsubmit=async ev=>{ev.preventDefault();$('lerr').textContent='Zoeken…';
   try{hits=await zoek(fz.q.value);const n=fz.naam.value,q=fz.q.value;render();$('lnaam').value=n;$('lq').value=q;$('lerr').textContent=hits.length?'Kies het juiste adres:':'Geen adres gevonden.'}catch(e){$('lerr').textContent='Zoeken mislukt. Controleer je verbinding.'}}}
 
-document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-v],[data-a],[data-e],[data-d],[data-dl],[data-h]');if(!t)return;
+document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-v],[data-a],[data-e],[data-d],[data-dl],[data-h],[data-fix]');if(!t)return;
+ if(t.dataset.fix){const[id,s0,e0]=t.dataset.fix.split('|'),e=st.ev.find(x=>String(x.id)==id);if(e){Object.assign(e,{start:s0,eind:e0});await run(sb.from('afspraken').update(evRow(e)).eq('id',e.id));agPut(e);setSync('Aangepast: “'+e.titel+'” '+s0+'–'+e0+'.')}render();return}
  if(t.dataset.v){view=t.dataset.v;edit=null;location.hash=view}
  else if(t.dataset.d){day=t.dataset.d;view='vandaag'}
  else if(t.dataset.e){edit=t.dataset.e}
