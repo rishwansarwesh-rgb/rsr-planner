@@ -204,7 +204,12 @@ const dlabel=d=>new Date(d+'T12:00').toLocaleDateString('nl-NL',{weekday:'long',
 function login(){return `<h1>Inloggen</h1><p class="sub">Alleen jij hebt toegang tot deze planner</p>
  <form id="fa"><label>E-mail<input type="email" name="email" required autocomplete="username"></label>
  <label>Wachtwoord<input type="password" name="pw" required minlength="8" autocomplete="current-password"></label>
- <div class="row"><button class="b p">Inloggen</button><button type="button" class="b" data-a="signup">Account aanmaken</button></div><div id="aerr" class="meta"></div></form>`}
+ <div class="row"><button class="b p">Inloggen</button><button type="button" class="b" data-a="signup">Account aanmaken</button></div>
+ <div class="row"><button type="button" class="b" data-a="reset">Wachtwoord vergeten</button></div><div id="aerr" class="meta"></div></form>`}
+let herstel=false;
+function pwBlok(titel){return `<h2>${titel}</h2><form id="fpw"><label>Nieuw wachtwoord<input type="password" name="pw" required minlength="8" autocomplete="new-password"></label>
+ <label>Herhaal nieuw wachtwoord<input type="password" name="pw2" required minlength="8" autocomplete="new-password"></label>
+ <div class="row"><button class="b p">Wachtwoord opslaan</button></div><div id="pwerr" class="meta"></div></form>`}
 function form(e){e=e||{titel:'',cat:'studie',datum:day,start:'09:00',eind:'10:00',loc:'',mode:'auto',vast:true};
  return `<form id="f"><label>Titel<input name="titel" required value="${esc(e.titel)}"></label>
  <div class="g2"><label>Categorie<select name="cat">${Object.entries(CATS).map(([k,v])=>`<option value="${k}" ${k==e.cat?'selected':''}>${v}</option>`).join('')}</select></label>
@@ -252,12 +257,15 @@ function instellingen(){const f=(k,l)=>`<label>${l}<input type="number" step="an
  <p class="note">Afspraken uit Apple Agenda (zoals je Jumbo-rooster uit R&amp;R en je Avans-rooster) verschijnen als vaste afspraken, met reisblok als de locatie bij Locaties staat. Wat je in de planner maakt, komt in de agenda “RSR Planner”. Bijwerken gebeurt bij openen, bij Vernieuwen en elke 5 minuten.</p>
  <h2>Jumbo-rooster (R&amp;R)</h2><p class="meta">${roStatus?esc(roStatus):roTijd?'Laatst bijgewerkt '+new Date(roTijd).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})+' · '+(st.ext||[]).filter(e=>String(e.id).startsWith('r:')).length+' diensten':'Nog niet opgehaald.'}</p>
  <h2>AI-verbruik vandaag</h2><p class="meta">${verbruik().n} verzoeken · ${verbruik().tok.toLocaleString('nl-NL')} tokens. Gratis plan van Cloudflare Workers AI: dagelijks gratis verbruik, geen kosten. Is het op, dan stopt de AI tot morgen en werkt handmatige invoer gewoon door.</p>
+ ${pwBlok('Wachtwoord wijzigen')}
  <h2>Gegevens</h2><div class="row"><button class="b" data-a="export">Exporteer JSON</button><button class="b" data-a="logout">Uitloggen</button></div>
  <p class="note">Ingelogd als ${esc(user?.email)}</p>`}
 function nav(){$('nav').innerHTML=user?VIEWS.map(([k,v])=>`<button class="${k==view?'on':''}" data-v="${k}">${v}</button>`).join(''):''}
-function render(){nav();$('app').innerHTML=user?{vandaag,week,locaties,instellingen}[view]():login();bind()}
+function render(){nav();$('app').innerHTML=user?(herstel?'<h1>Nieuw wachtwoord</h1><p class="sub">Kies een nieuw wachtwoord voor je planner</p>'+pwBlok('Nieuw wachtwoord'):{vandaag,week,locaties,instellingen}[view]()):login();bind()}
 
 function bind(){
+ const fp=$('fpw');if(fp)fp.onsubmit=async ev=>{ev.preventDefault();if(fp.pw.value!==fp.pw2.value){$('pwerr').textContent='De wachtwoorden zijn niet gelijk.';return}
+  const{error}=await sb.auth.updateUser({password:fp.pw.value});$('pwerr').textContent=error?'Niet gelukt: '+error.message:'Wachtwoord gewijzigd. Gebruik het voortaan bij het inloggen.';if(!error){fp.reset();if(herstel){herstel=false;setTimeout(render,1500)}}};
  const fa=$('fa');if(fa)fa.onsubmit=async ev=>{ev.preventDefault();const{error}=await sb.auth.signInWithPassword({email:fa.email.value,password:fa.pw.value});if(error)$('aerr').textContent='Inloggen mislukt: '+error.message};
  const f=$('f');if(f){const upd=()=>{const L=loc(f.loc.value);let P=home();
    const before=st.ev.filter(e=>e.datum==f.datum.value&&e.id!=edit&&m(e.start)<m(f.start.value)&&loc(e.loc)).sort((a,b)=>m(a.start)-m(b.start)).pop();if(before)P=loc(before.loc);
@@ -280,6 +288,8 @@ document.addEventListener('click',async ev=>{const t=ev.target.closest('[data-v]
   const d=await run(sb.from('locaties').insert({naam,adres:h.naam,lat:h.lat,lon:h.lon}).select().single());st.locs.push({id:d.id,naam,adres:h.naam,lat:h.lat,lon:h.lon,thuis:false});hits=[];cache()}
  else if(t.dataset.dl){await run(sb.from('locaties').delete().eq('id',t.dataset.dl));st.locs=st.locs.filter(l=>l.id!=t.dataset.dl);st.ev.forEach(e=>{if(e.loc==t.dataset.dl)e.loc=''});cache()}
  else{const a=t.dataset.a,d=new Date(day+'T12:00');
+  if(a=='reset'){const fa=$('fa');if(!fa.email.value){$('aerr').textContent='Vul eerst je e-mailadres in.';return}
+   const{error}=await sb.auth.resetPasswordForEmail(fa.email.value,{redirectTo:location.origin+location.pathname});$('aerr').textContent=error?'Mislukt: '+error.message:'Je krijgt een mail met een link. Open die op dit apparaat en kies een nieuw wachtwoord.';return}
   if(a=='signup'){const fa=$('fa');const{error}=await sb.auth.signUp({email:fa.email.value,password:fa.pw.value,options:{emailRedirectTo:location.origin+location.pathname}});$('aerr').textContent=error?'Mislukt: '+error.message:'Bevestig je e-mailadres via de link in je mail en log daarna in.';return}
   if(a=='prev'||a=='next'){d.setDate(d.getDate()+(a=='prev'?-1:1));day=iso(d)}
   if(a=='pweek'||a=='nweek'){d.setDate(d.getDate()+(a=='pweek'?-7:7));day=iso(d)}
@@ -306,7 +316,7 @@ document.addEventListener('change',async ev=>{const t=ev.target;
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(VIEWS.some(v=>v[0]==h)){view=h;render()}});
 addEventListener('online',()=>user&&load().then(render));
 
-sb.auth.onAuthStateChange((_e,s)=>{const was=user?.id;user=s?.user||null;
+sb.auth.onAuthStateChange((_e,s)=>{if(_e=='PASSWORD_RECOVERY'){herstel=true;setTimeout(render,0)}const was=user?.id;user=s?.user||null;
  if(user&&user.id!=was){fromCache();render();setTimeout(()=>load().then(()=>agSync(true)).then(render),0)}else if(!user){st={s:{...DEFS},locs:[],corr:{},ev:[],ext:[],extTijd:null,agendas:[]};render()}});
 async function refresh(){if(!user)return;$('rf').disabled=true;try{await load();await agSync(true);render()}finally{$('rf').disabled=false}}
 $('rf').onclick=refresh;
