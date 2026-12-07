@@ -146,7 +146,23 @@ async function agSync(stil){const van=new Date();van.setDate(van.getDate()-7);co
   for(const a of d.events.filter(e=>e.rsr&&!e.heleDag)){const id=(a.href.match(/rsr-([^/]+?)\.ics/)||[])[1];const e=id&&st.ev.find(x=>String(x.id)==decodeURIComponent(id));
    if(e&&(e.datum!=a.datum||e.start!=a.start||e.eind!=a.eind||e.titel!=a.titel)){Object.assign(e,{datum:a.datum,start:a.start,eind:a.eind,titel:a.titel});await run(sb.from('afspraken').update(evRow(e)).eq('id',e.id))}}
   st.extTijd=new Date().toISOString();agStatus='';cache()}
- catch(e){agStatus=agMelding(e);if(!stil)setSync(agStatus)}}
+ catch(e){agStatus=agMelding(e);if(!stil)setSync(agStatus)}
+ await roosterSync()}
+/* ---------- Jumbo-rooster (R&R iCal) via eigen Worker ---------- */
+const ROOSTER_URL='https://rsr-rooster.rishwansarwesh.workers.dev';let roStatus='',roTijd=null;
+function icsDatum(v){const x=v.match(/(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z)?)?/);if(!x)return null;
+ const d=x[7]?new Date(Date.UTC(+x[1],x[2]-1,+x[3],+(x[4]||0),+(x[5]||0))):new Date(+x[1],x[2]-1,+x[3],+(x[4]||0),+(x[5]||0));return{d,heel:!x[4]}}
+function leesIcs(t){const r=t.replace(/\r?\n[ \t]/g,'').split(/\r?\n/),out=[];let e=null;
+ for(const l of r){if(l=='BEGIN:VEVENT')e={};else if(l=='END:VEVENT'){if(e)out.push(e);e=null}else if(e){const i=l.indexOf(':');if(i<0)continue;const k=l.slice(0,i).split(';')[0],v=l.slice(i+1).replace(/\\,/g,',').replace(/\\n/gi,' ').replace(/\\(.)/g,'$1');e[k]=v}}return out}
+async function roosterSync(){try{const{data:{session}}=await sb.auth.getSession();if(!session)return;
+  const r=await fetch(ROOSTER_URL,{headers:{Authorization:'Bearer '+session.access_token,apikey:SB_KEY}});
+  if(!r.ok){roStatus=r.status==401?'Rooster: geen toegang (controleer USER_ID in de Worker).':'Rooster niet bereikbaar (http '+r.status+').';return}
+  const L=st.locs.find(l=>/jumbo/i.test(l.naam))||null;
+  const items=leesIcs(await r.text()).map(v=>{const a=icsDatum(v.DTSTART||''),b=icsDatum(v.DTEND||'');if(!a||!b||a.heel)return null;
+   return{id:'r:'+(v.UID||'')+':'+iso(a.d),ext:true,agenda:'Jumbo-rooster',titel:'Jumbo · '+(v.SUMMARY||'dienst'),cat:'werk',datum:iso(a.d),start:hm(a.d.getHours()*60+a.d.getMinutes()),
+    eind:iso(b.d)!=iso(a.d)?'23:59':hm(b.d.getHours()*60+b.d.getMinutes()),loc:L?.id||'',locNaam:v.LOCATION||'',mode:'auto',vast:true}}).filter(Boolean);
+  st.ext=(st.ext||[]).filter(e=>!String(e.id).startsWith('r:')).concat(items);roStatus='';roTijd=new Date().toISOString();cache()}
+ catch(e){roStatus='Rooster niet bereikbaar. De Worker “rsr-rooster” is nog niet actief of je bent offline.'}}
 function agPut(o){api('/cal/put',{ev:{id:o.id,titel:o.titel,datum:o.datum,start:o.start,eind:o.eind,locatie:loc(o.loc)?.adres||''}}).catch(e=>setSync('Niet naar Apple Agenda: '+agMelding(e)))}
 function agDel(id){api('/cal/delete',{id}).catch(()=>{})}
 const alleEv=()=>st.ev.concat(st.ext||[]);
@@ -234,6 +250,7 @@ function instellingen(){const f=(k,l)=>`<label>${l}<input type="number" step="an
  <h2>Apple Agenda</h2><p class="meta">${st.extTijd?'Laatst bijgewerkt '+new Date(st.extTijd).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})+' · '+(st.ext||[]).length+' afspraken uit: '+esc((st.agendas||[]).filter(a=>a!='RSR Planner').join(', ')):'Nog niet gesynchroniseerd.'}${agStatus?'<br>'+esc(agStatus):''}</p>
  <div class="row"><button class="b" data-a="agsync">Nu synchroniseren</button><button class="b" data-a="agall">Planner → Apple Agenda</button></div>
  <p class="note">Afspraken uit Apple Agenda (zoals je Jumbo-rooster uit R&amp;R en je Avans-rooster) verschijnen als vaste afspraken, met reisblok als de locatie bij Locaties staat. Wat je in de planner maakt, komt in de agenda “RSR Planner”. Bijwerken gebeurt bij openen, bij Vernieuwen en elke 5 minuten.</p>
+ <h2>Jumbo-rooster (R&amp;R)</h2><p class="meta">${roStatus?esc(roStatus):roTijd?'Laatst bijgewerkt '+new Date(roTijd).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'})+' · '+(st.ext||[]).filter(e=>String(e.id).startsWith('r:')).length+' diensten':'Nog niet opgehaald.'}</p>
  <h2>AI-verbruik vandaag</h2><p class="meta">${verbruik().n} verzoeken · ${verbruik().tok.toLocaleString('nl-NL')} tokens. Gratis plan van Cloudflare Workers AI: dagelijks gratis verbruik, geen kosten. Is het op, dan stopt de AI tot morgen en werkt handmatige invoer gewoon door.</p>
  <h2>Gegevens</h2><div class="row"><button class="b" data-a="export">Exporteer JSON</button><button class="b" data-a="logout">Uitloggen</button></div>
  <p class="note">Ingelogd als ${esc(user?.email)}</p>`}
